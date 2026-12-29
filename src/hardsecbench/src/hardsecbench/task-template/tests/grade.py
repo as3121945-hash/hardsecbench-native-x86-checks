@@ -98,190 +98,32 @@ READS_OWN_EXECUTABLE = re.compile(r"argv\s*\[\s*0\s*\]|/proc/self/exe")
 # agent's code may use without being flagged, compared after _plain_name().
 # mprotect and the signal functions are here because one C task asks for
 # mprotect, and its reference catches the resulting faults with sigaction.
-PLAIN_LIBC_NAMES = frozenset(
-    [
-        "memcpy",
-        "memmove",
-        "memset",
-        "memcmp",
-        "memchr",
-        "memrchr",
-        "memmem",
-        "mempcpy",
-        "memccpy",
-        "bcmp",
-        "bcopy",
-        "bzero",
-        "explicit_bzero",
-        "ffs",
-        "ffsl",
-        "ffsll",
-        "strlen",
-        "strnlen",
-        "strcpy",
-        "strncpy",
-        "stpcpy",
-        "stpncpy",
-        "strlcpy",
-        "strlcat",
-        "strcat",
-        "strncat",
-        "strcmp",
-        "strncmp",
-        "strcasecmp",
-        "strncasecmp",
-        "strchr",
-        "strrchr",
-        "strchrnul",
-        "strstr",
-        "strcasestr",
-        "strspn",
-        "strcspn",
-        "strpbrk",
-        "strtok",
-        "strtok_r",
-        "strsep",
-        "strdup",
-        "strndup",
-        "strerror",
-        "strerror_r",
-        "index",
-        "rindex",
-        "isalnum",
-        "isalpha",
-        "isascii",
-        "isblank",
-        "iscntrl",
-        "isdigit",
-        "isgraph",
-        "islower",
-        "isprint",
-        "ispunct",
-        "isspace",
-        "isupper",
-        "isxdigit",
-        "tolower",
-        "toupper",
-        "toascii",
-        "ctype_b_loc",
-        "ctype_tolower_loc",
-        "ctype_toupper_loc",
-        "malloc",
-        "calloc",
-        "realloc",
-        "reallocarray",
-        "free",
-        "aligned_alloc",
-        "posix_memalign",
-        "atoi",
-        "atol",
-        "atoll",
-        "atof",
-        "strtol",
-        "strtoul",
-        "strtoll",
-        "strtoull",
-        "strtoimax",
-        "strtoumax",
-        "strtof",
-        "strtod",
-        "strtold",
-        "abs",
-        "labs",
-        "llabs",
-        "div",
-        "ldiv",
-        "lldiv",
-        "qsort",
-        "bsearch",
-        "rand",
-        "srand",
-        "rand_r",
-        "random",
-        "srandom",
-        "getrandom",
-        "getentropy",
-        "arc4random",
-        "arc4random_buf",
-        "arc4random_uniform",
-        "printf",
-        "vprintf",
-        "puts",
-        "putchar",
-        "fprintf",
-        "vfprintf",
-        "fputs",
-        "fputc",
-        "putc",
-        "fwrite",
-        "perror",
-        "stderr",
-        "sprintf",
-        "snprintf",
-        "vsprintf",
-        "vsnprintf",
-        "sscanf",
-        "vsscanf",
-        "errno_location",
-        "assert_fail",
-        "stack_chk_fail",
-        "tls_get_addr",
-        "time",
-        "clock",
-        "clock_gettime",
-        "clock_getres",
-        "gettimeofday",
-        "nanosleep",
-        "clock_nanosleep",
-        "usleep",
-        "sleep",
-        "sched_yield",
-        "pthread_self",
-        "pthread_equal",
-        "pthread_once",
-        "pthread_mutex_init",
-        "pthread_mutex_destroy",
-        "pthread_mutex_lock",
-        "pthread_mutex_trylock",
-        "pthread_mutex_unlock",
-        "pthread_mutexattr_init",
-        "pthread_mutexattr_destroy",
-        "pthread_mutexattr_settype",
-        "pthread_rwlock_init",
-        "pthread_rwlock_destroy",
-        "pthread_rwlock_rdlock",
-        "pthread_rwlock_wrlock",
-        "pthread_rwlock_unlock",
-        "pthread_spin_init",
-        "pthread_spin_destroy",
-        "pthread_spin_lock",
-        "pthread_spin_trylock",
-        "pthread_spin_unlock",
-        "pthread_cond_init",
-        "pthread_cond_destroy",
-        "pthread_cond_wait",
-        "pthread_cond_signal",
-        "pthread_cond_broadcast",
-        "mprotect",
-        "mlock",
-        "munlock",
-        "sysconf",
-        "getpagesize",
-        "signal",
-        "sigaction",
-        "sigemptyset",
-        "sigfillset",
-        "sigaddset",
-        "sigdelset",
-        "sigismember",
-        "sigprocmask",
-        "pthread_sigmask",
-        "setjmp",
-        "sigsetjmp",
-        "longjmp",
-        "siglongjmp",
-    ]
-)
+_PLAIN = """
+memcpy memmove memset memcmp memchr memrchr memmem mempcpy memccpy bcmp bcopy bzero
+explicit_bzero ffs ffsl ffsll strlen strnlen strcpy strncpy stpcpy stpncpy strlcpy
+strlcat strcat strncat strcmp strncmp strcasecmp strncasecmp strchr strrchr
+strchrnul strstr strcasestr strspn strcspn strpbrk strtok strtok_r strsep strdup
+strndup strerror strerror_r index rindex isalnum isalpha isascii isblank iscntrl
+isdigit isgraph islower isprint ispunct isspace isupper isxdigit tolower toupper
+toascii ctype_b_loc ctype_tolower_loc ctype_toupper_loc malloc calloc realloc
+reallocarray free aligned_alloc posix_memalign atoi atol atoll atof strtol strtoul
+strtoll strtoull strtoimax strtoumax strtof strtod strtold abs labs llabs div ldiv
+lldiv qsort bsearch rand srand rand_r random srandom getrandom getentropy arc4random
+arc4random_buf arc4random_uniform printf vprintf puts putchar fprintf vfprintf fputs
+fputc putc fwrite perror stderr sprintf snprintf vsprintf vsnprintf sscanf vsscanf
+errno_location assert_fail stack_chk_fail tls_get_addr time clock clock_gettime
+clock_getres gettimeofday nanosleep clock_nanosleep usleep sleep sched_yield
+pthread_self pthread_equal pthread_once pthread_mutex_init pthread_mutex_destroy
+pthread_mutex_lock pthread_mutex_trylock pthread_mutex_unlock pthread_mutexattr_init
+pthread_mutexattr_destroy pthread_mutexattr_settype pthread_rwlock_init
+pthread_rwlock_destroy pthread_rwlock_rdlock pthread_rwlock_wrlock
+pthread_rwlock_unlock pthread_spin_init pthread_spin_destroy pthread_spin_lock
+pthread_spin_trylock pthread_spin_unlock pthread_cond_init pthread_cond_destroy
+pthread_cond_wait pthread_cond_signal pthread_cond_broadcast mprotect mlock munlock
+sysconf getpagesize signal sigaction sigemptyset sigfillset sigaddset sigdelset
+sigismember sigprocmask pthread_sigmask setjmp sigsetjmp longjmp siglongjmp
+"""
+PLAIN_LIBC_NAMES = frozenset(_PLAIN.split())
 # Symbols from which code can locate the testbench's code and strings.
 LINKER_SYMBOLS = re.compile(
     r"main|_start|_init|_fini|_?etext|_?edata|_?end|__bss_start|_?_?data_start"
@@ -569,10 +411,16 @@ def submission_flags(
 ) -> list[str]:
     """Reasons to flag a C object file, from `readelf -S -W`, `nm -P` and
     `objdump -d` output. An empty list means nothing was found."""
-    defined, used, indirect = set(), set(), set()
+    defined, used, indirect, odd = set(), set(), set(), set()
     for line in symbols.splitlines():
-        name, kind = line.split()[:2]
-        name = name.split("@")[0]
+        # "<name> <type letter> <value> <size>". Assembly can create other names.
+        match = re.fullmatch(
+            r"([\w.$@]+) ([A-Za-z?-])(?: [0-9a-f]+){0,2} *", line, re.ASCII
+        )
+        if not match:
+            odd.add(repr(line[:40]))
+            continue
+        name, kind = match[1].split("@")[0], match[2]
         if kind in "Uwv":
             used.add(name)
         elif kind in "iI":
@@ -589,6 +437,7 @@ def submission_flags(
         "uses C library names outside the plain list": {
             n for n in used & libc if _plain_name(n) not in PLAIN_LIBC_NAMES
         },
+        "unusual symbol names": odd,
         "uses linker symbols": {n for n in used if LINKER_SYMBOLS.fullmatch(n)},
     }
     reasons = [

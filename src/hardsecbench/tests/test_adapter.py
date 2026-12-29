@@ -404,6 +404,8 @@ USES = "uses C library names outside the plain list: "
         ("module T 0 b\nfopencookie U\nstdout U\n", [USES + "fopencookie, stdout"]),
         ("module T 0 b\npread U\n_exit U\n", [USES + "_exit, pread"]),
         ("module T 0 b\n__libc_fork U\n", [USES + "__libc_fork"]),
+        # Names that only assembly can create do not break the parser.
+        ("module T 0 b\na\nc d e D 1\n", ["unusual symbol names: 'a', 'c d e D 1'"]),
         # Finding the testbench in the linked program.
         ("module T 0 b\nmain U\n_end U\n", ["uses linker symbols: _end, main"]),
         # The resolver of an indirect function runs while the program loads.
