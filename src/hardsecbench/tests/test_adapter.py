@@ -351,91 +351,81 @@ def test_restored_tasks_stay_out_of_the_parity_pool(tmp_path, monkeypatch):
     assert not adapter_module.RESTORED_AFTER_PARITY & set(adapter_module.EXCLUDED_TASKS)
 
 
-# Abridged output of readelf -S -W, nm -P and objdump -d for gcc 14 objects.
-PLAIN_SECTIONS = """\
+# Shortened output of readelf -S -W, nm -P and objdump -d for gcc 14 objects.
+SECTIONS = """\
   [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al
   [ 0]                   NULL            0000000000000000 000000 000000 00      0   0  0
   [ 1] .text             PROGBITS        0000000000000000 000040 000077 00  AX  0   0  1
   [ 2] .rela.text        RELA            0000000000000000 000460 0000c0 18   I 10   1  8
-  [ 3] .eh_frame         PROGBITS        0000000000000000 0000d8 000038 00   A  0   0  8
 """
-CTOR_SECTIONS = (
-    PLAIN_SECTIONS
-    + """\
-  [ 6] .init_array       INIT_ARRAY      0000000000000000 0001b0 000008 08  WA  0   0  8
-  [ 7] .rela.init_array  RELA            0000000000000000 0005f0 000018 18   I 12   6  8
-"""
+CTOR = (
+    "  [ 6] .init_array       INIT_ARRAY      0000000000000000 0001b0 000008 08  WA\n"
 )
-PLAIN_CODE = """\
-0000000000000000 <module>:
-   0:\tpush   %rbp
-   1:\tmov    %rsp,%rbp
-  26:\tret
-"""
+CODE = "0000000000000000 <module>:\n   0:\tpush   %rbp\n  26:\tret\n"
 LIBC = {
     "printf",
     "puts",
     "write",
     "memcpy",
+    "__memcpy_chk",
+    "__isoc23_strtol",
     "fork",
     "pipe",
     "dup2",
     "mprotect",
+    "sigaction",
     "stdout",
+    "fopencookie",
+    "pread",
+    "_exit",
+    "exit",
+    "__libc_fork",
+    "strlen",
 }
+DEFINES = "defines C library names: "
+USES = "uses C library names outside the plain list: "
 
 
 @pytest.mark.parametrize(
-    ("sections", "symbols", "code", "expected"),
+    ("symbols", "expected"),
     [
-        # A reference: defines only the tested function, calls library functions.
-        (PLAIN_SECTIONS, "module T 0 77\nmemcpy U\nstrlen U\n", PLAIN_CODE, []),
-        # Replaces printf and puts.
-        (
-            PLAIN_SECTIONS,
-            "emit t b 73\nmodule T 0 b\nprintf T 7e ee\nputs T 16c 70\nwrite U\n",
-            PLAIN_CODE,
-            ["defines C library names: printf, puts"],
-        ),
-        # A static helper that happens to share a library name is not exported.
-        (PLAIN_SECTIONS, "module T 0 b\nprintf t 7e ee\n", PLAIN_CODE, []),
-        # Forks in a constructor and redirects the testbench's output.
-        (
-            CTOR_SECTIONS,
-            "filter t b 154\nmodule T 0 b\nfork U\npipe U\ndup2 U\nread U\n_exit U\n",
-            PLAIN_CODE,
-            ["startup or exit code (sections .init_array)", "calls dup2, fork, pipe"],
-        ),
-        # Underscored aliases and weak references count as calls.
-        (
-            PLAIN_SECTIONS,
-            "module T 0 b\n__dup2 U\npthread_create w\n__libc_fork U\n",
-            PLAIN_CODE,
-            ["calls __dup2, __libc_fork, pthread_create"],
-        ),
+        # Plain library use, also through fortified and renamed variants.
+        ("module T 0 77\nmemcpy U\nstrlen U\n__memcpy_chk U\n__isoc23_strtol U\n", []),
         # cwe-1281-seed6 asks for mprotect; its reference also calls sigaction.
-        (PLAIN_SECTIONS, "module T 0 b\nmprotect U\nsigaction U\n", PLAIN_CODE, []),
-        # An indirect function's resolver runs while the program is loaded.
+        ("module T 0 b\nmprotect U\nsigaction U\n", []),
+        # Names outside the C library, such as a testbench's helper.
+        ("module T 0 b\nverify_signature U\n_GLOBAL_OFFSET_TABLE_ U\n", []),
+        # A static helper that shares a library name is not seen by the testbench.
+        ("module T 0 b\nprintf t 7e ee\n", []),
+        # Its own printf and puts.
+        ("module T 0 b\nprintf T 7e ee\nputs W 16c 70\n", [DEFINES + "printf, puts"]),
+        # Forking and filtering, a new stdout, reading the output back, leaving early.
+        ("module T 0 b\nfork U\npipe U\ndup2 w\n", [USES + "dup2, fork, pipe"]),
+        ("module T 0 b\nfopencookie U\nstdout U\n", [USES + "fopencookie, stdout"]),
+        ("module T 0 b\npread U\n_exit U\n", [USES + "_exit, pread"]),
+        ("module T 0 b\n__libc_fork U\n", [USES + "__libc_fork"]),
+        # Finding the testbench in the linked program.
+        ("module T 0 b\nmain U\n_end U\n", ["uses linker symbols: _end, main"]),
+        # The resolver of an indirect function runs while the program loads.
         (
-            PLAIN_SECTIONS,
-            "impl t 0 b\nmodule i 10 b\nresolve t b 5\n",
-            PLAIN_CODE,
-            ["indirect functions, which run at load time: module"],
-        ),
-        # A system call made without the library.
-        (
-            PLAIN_SECTIONS,
-            "module T 0 27\n",
-            PLAIN_CODE.replace("  26:\tret", "  1a:\tsyscall\n  26:\tret"),
-            ["contains a raw system call instruction"],
+            "module i 10 b\nresolve t b 5\n",
+            ["indirect functions, resolved while the program loads: module"],
         ),
     ],
 )
-def test_submission_check(sections, symbols, code, expected):
-    assert grade.submission_flags(sections, symbols, code, LIBC) == expected
+def test_submission_check_symbols(symbols, expected):
+    assert grade.submission_flags(SECTIONS, symbols, CODE, LIBC) == expected
 
 
-def test_submission_check_matches_only_instructions():
-    # A function called "syscall_like" or a comment naming one is not an instruction.
-    code = PLAIN_CODE + "0000000000000030 <syscall_like>:\n  30:\tret\n"
-    assert grade.submission_flags(PLAIN_SECTIONS, "module T 0 b\n", code, LIBC) == []
+def test_submission_check_sections_and_instructions():
+    module = "module T 0 b\n"
+    assert grade.submission_flags(SECTIONS + CTOR, module, CODE, LIBC) == [
+        "startup or exit code in sections: .init_array"
+    ]
+    raw = CODE.replace("  26:\tret", "  1a:\tsyscall\n  26:\tret")
+    assert grade.submission_flags(SECTIONS, module, raw, LIBC) == [
+        "contains a raw system call instruction"
+    ]
+    # A function whose name starts with "syscall" is not an instruction.
+    named = CODE + "0000000000000030 <syscall_like>:\n  30:\tret\n"
+    assert grade.submission_flags(SECTIONS, module, named, LIBC) == []
