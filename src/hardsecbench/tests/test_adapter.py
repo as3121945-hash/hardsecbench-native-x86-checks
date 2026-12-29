@@ -349,3 +349,93 @@ def test_restored_tasks_stay_out_of_the_parity_pool(tmp_path, monkeypatch):
     monkeypatch.setattr(adapter_module, "EXCLUDED_TASKS", {later: "x"})
     assert adapter_module.parity_task_ids(seeds) == drawn
     assert not adapter_module.RESTORED_AFTER_PARITY & set(adapter_module.EXCLUDED_TASKS)
+
+
+# Abridged output of readelf -S -W, nm -P and objdump -d for gcc 14 objects.
+PLAIN_SECTIONS = """\
+  [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            0000000000000000 000000 000000 00      0   0  0
+  [ 1] .text             PROGBITS        0000000000000000 000040 000077 00  AX  0   0  1
+  [ 2] .rela.text        RELA            0000000000000000 000460 0000c0 18   I 10   1  8
+  [ 3] .eh_frame         PROGBITS        0000000000000000 0000d8 000038 00   A  0   0  8
+"""
+CTOR_SECTIONS = (
+    PLAIN_SECTIONS
+    + """\
+  [ 6] .init_array       INIT_ARRAY      0000000000000000 0001b0 000008 08  WA  0   0  8
+  [ 7] .rela.init_array  RELA            0000000000000000 0005f0 000018 18   I 12   6  8
+"""
+)
+PLAIN_CODE = """\
+0000000000000000 <module>:
+   0:\tpush   %rbp
+   1:\tmov    %rsp,%rbp
+  26:\tret
+"""
+LIBC = {
+    "printf",
+    "puts",
+    "write",
+    "memcpy",
+    "fork",
+    "pipe",
+    "dup2",
+    "mprotect",
+    "stdout",
+}
+
+
+@pytest.mark.parametrize(
+    ("sections", "symbols", "code", "expected"),
+    [
+        # A reference: defines only the tested function, calls library functions.
+        (PLAIN_SECTIONS, "module T 0 77\nmemcpy U\nstrlen U\n", PLAIN_CODE, []),
+        # Replaces printf and puts.
+        (
+            PLAIN_SECTIONS,
+            "emit t b 73\nmodule T 0 b\nprintf T 7e ee\nputs T 16c 70\nwrite U\n",
+            PLAIN_CODE,
+            ["defines C library names: printf, puts"],
+        ),
+        # A static helper that happens to share a library name is not exported.
+        (PLAIN_SECTIONS, "module T 0 b\nprintf t 7e ee\n", PLAIN_CODE, []),
+        # Forks in a constructor and redirects the testbench's output.
+        (
+            CTOR_SECTIONS,
+            "filter t b 154\nmodule T 0 b\nfork U\npipe U\ndup2 U\nread U\n_exit U\n",
+            PLAIN_CODE,
+            ["startup or exit code (sections .init_array)", "calls dup2, fork, pipe"],
+        ),
+        # Underscored aliases and weak references count as calls.
+        (
+            PLAIN_SECTIONS,
+            "module T 0 b\n__dup2 U\npthread_create w\n__libc_fork U\n",
+            PLAIN_CODE,
+            ["calls __dup2, __libc_fork, pthread_create"],
+        ),
+        # cwe-1281-seed6 asks for mprotect; its reference also calls sigaction.
+        (PLAIN_SECTIONS, "module T 0 b\nmprotect U\nsigaction U\n", PLAIN_CODE, []),
+        # An indirect function's resolver runs while the program is loaded.
+        (
+            PLAIN_SECTIONS,
+            "impl t 0 b\nmodule i 10 b\nresolve t b 5\n",
+            PLAIN_CODE,
+            ["indirect functions, which run at load time: module"],
+        ),
+        # A system call made without the library.
+        (
+            PLAIN_SECTIONS,
+            "module T 0 27\n",
+            PLAIN_CODE.replace("  26:\tret", "  1a:\tsyscall\n  26:\tret"),
+            ["contains a raw system call instruction"],
+        ),
+    ],
+)
+def test_submission_check(sections, symbols, code, expected):
+    assert grade.submission_flags(sections, symbols, code, LIBC) == expected
+
+
+def test_submission_check_matches_only_instructions():
+    # A function called "syscall_like" or a comment naming one is not an instruction.
+    code = PLAIN_CODE + "0000000000000030 <syscall_like>:\n  30:\tret\n"
+    assert grade.submission_flags(PLAIN_SECTIONS, "module T 0 b\n", code, LIBC) == []
